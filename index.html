@@ -344,7 +344,7 @@ details.pgroup>summary{cursor:pointer}
 .qhelp{display:flex;flex-wrap:wrap;gap:6px}
 .pfield{display:flex;flex-direction:column;gap:6px}
 .pfield>span{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
-.pfield input[type=date],.pfield input[type=time],.pfield select{font:500 16px var(--display);padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);max-width:100%}
+#aiDays,.pfield input[type=date],.pfield input[type=time],.pfield select{font:500 16px var(--display);padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);max-width:100%}
 .trange{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pchip[aria-pressed=true]{background:var(--fg);color:var(--panel)}
 .srow2{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 0}
@@ -749,6 +749,21 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
         <button class="btn" type="button" id="exportBtn">Сохранить копию</button>
         <label class="btn filebtn">Загрузить копию<input type="file" id="importFile" accept=".json,application/json"></label>
       </div>
+    </div>
+    <div class="panel">
+      <div class="mh"><h2>Экспорт для ИИ</h2></div>
+      <div class="hint">Питание и тренировки понятным текстом — чтобы отправить ИИ-ассистенту, тренеру или диетологу.</div>
+      <div class="acts" style="align-items:center">
+        <select id="aiDays" aria-label="Период"><option value="7">7 дней</option><option value="14">14 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="0">Всё время</option></select>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="aiFood" checked style="accent-color:var(--kcal)"> Питание</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="aiGym" checked style="accent-color:var(--kcal)"> Тренировки</label>
+      </div>
+      <div class="acts">
+        <button class="btn go" type="button" id="aiCopy">Скопировать</button>
+        <button class="btn" type="button" id="aiFile">Файл .md</button>
+      </div>
+    </div>
+    <div class="panel">
       <details>
         <summary style="cursor:pointer;font-weight:600">Вставить данные текстом</summary>
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
@@ -1198,7 +1213,7 @@ document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>setTab(b.dataset.tab)
   ["gesturestart","gesturechange","gestureend"].forEach(ev=>{window.addEventListener(ev,stop,opt);document.addEventListener(ev,stop,opt)});
   const multi=e=>{if(e.touches&&e.touches.length>1)e.preventDefault()};
   window.addEventListener("touchstart",multi,opt);window.addEventListener("touchmove",e=>{if((e.touches&&e.touches.length>1)||(e.scale&&e.scale!==1))e.preventDefault()},opt);}
-const APP_VERSION=45;try{document.getElementById("appVer").textContent="Ascend · версия "+APP_VERSION}catch(e){}
+const APP_VERSION=46;try{document.getElementById("appVer").textContent="Ascend · версия "+APP_VERSION}catch(e){}
 /* ---------- sheets ---------- */
 // iOS не уменьшает экран под клавиатуру: поднимаем шторку на высоту клавиатуры
 (()=>{const vv=window.visualViewport;if(!vv)return;
@@ -1883,6 +1898,47 @@ $("exportBtn").onclick=async()=>{
   const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
 };
+/* экспорт для ИИ: Markdown с питанием и тренировками за период */
+function aiExportText(days,food,gymOn){
+  const n=x=>String(Math.round((x||0)*10)/10),WD=["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+  const tk=todayKey();let from="0000-00-00";
+  if(days>0){const d=new Date();d.setDate(d.getDate()-days+1);from=key(d)}
+  const inR=k=>k>=from&&k<=tk,dd=k=>k.split("-").reverse().join("."),wd=k=>WD[new Date(k+"T12:00").getDay()];
+  const L=[],foodDays=Object.keys(hist).filter(k=>inR(k)&&hist[k]&&hist[k].length).sort();
+  const sess=gymOn?[...gym.sessions].filter(x=>inR(x.date)&&(x.items||[]).some(i=>setsOf(i).length)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.at||0)-(b.at||0)):[];
+  const all=[...(food?foodDays:[]),...sess.map(x=>x.date)].sort();
+  if(!all.length)return "";
+  L.push(`# Ascend — мои данные за ${dd(all[0])}–${dd(all[all.length-1])}`,"");
+  L.push(`Цель: ${n(GOAL.k)} ккал в день, белок ${n(GOAL.p)} г (допуск ±${n(tol()*100)}%). Экспорт: ${dd(tk)}.`,"");
+  if(food&&foodDays.length){
+    const tot=foodDays.map(k=>sum(hist[k])),full=tot.filter((x,i)=>foodDays[i]!==tk||foodDays.length===1),N=full.length,av=full.reduce((a,x)=>({k:a.k+x.k,p:a.p+x.p,f:a.f+x.f,c:a.c+x.c}),{k:0,p:0,f:0,c:0});
+    const inGoal=full.filter(x=>Math.abs(x.k-GOAL.k)<=GOAL.k*tol()).length,skip=N<tot.length?" (без сегодняшнего — день ещё не закончен)":"";
+    L.push("## Питание","",`Дней с записями: ${tot.length}. В среднем в день${skip}: ${n(av.k/N)} ккал · белки ${n(av.p/N)} г · жиры ${n(av.f/N)} г · углеводы ${n(av.c/N)} г. В пределах цели по калориям: ${inGoal} из ${N} дней.`,"");
+    L.push("| Дата | Ккал | Б | Ж | У |","|---|---|---|---|---|");
+    foodDays.forEach((k,i)=>{const t=tot[i];L.push(`| ${dd(k)} ${wd(k)}${k===tk?" (сегодня)":""} | ${n(t.k)} | ${n(t.p)} | ${n(t.f)} | ${n(t.c)} |`)});
+    L.push("","### По дням","");
+    foodDays.forEach((k,i)=>{const t=tot[i];L.push(`**${dd(k)} ${wd(k)}** — ${n(t.k)} ккал · Б ${n(t.p)} · Ж ${n(t.f)} · У ${n(t.c)}`);
+      MEALS.forEach(([id,title])=>{const it=hist[k].filter(e=>(e.meal||"u")===id);if(!it.length)return;const m=sum(it);
+        L.push(`- ${title} (${n(m.k)} ккал, Б ${n(m.p)}): `+it.map(e=>{const lb=entryLabel(e),g=e.g>0?`${n(e.g)} г`:"";
+          const q=lb&&lb!==g?`${lb}${g?", "+g:""}`:g;return `${e.name||"Без названия"}${q?" ("+q+")":""} — ${n(e.k)} ккал, Б ${n(e.p)}`}).join("; "))});
+      L.push("")});
+  }
+  if(gymOn&&sess.length){
+    L.push("## Тренировки","",`Тренировок: ${sess.length}. Формат строки: упражнение - вес - повторы в каждом подходе. Вес в кг (у гантельных упражнений — вес одной гантели), «+» — добавочный груз.`,"");
+    sess.forEach(x=>{const dur=x.dur?` · ${Math.round(x.dur/60000)} мин`:"";
+      L.push(`**${dd(x.date)} ${wd(x.date)} · ${x.name||"Тренировка"}${dur}**`);
+      x.items.filter(i=>setsOf(i).length).forEach(i=>L.push(`- ${i.name} - ${i.w?fmtW(i.w)+(i.unit==="lb"?" lb":(isDb(i.name)?" кг/гантель":" кг"))+" - ":""}${setsOf(i).join(" ")}`));
+      L.push("")});
+  }
+  return L.join("\n").trim()+"\n";
+}
+function aiOpts(){return [+$("aiDays").value,$("aiFood").checked,$("aiGym").checked]}
+$("aiCopy").onclick=async()=>{const t=aiExportText(...aiOpts());if(!t){toast("За этот период нет данных");return}
+  try{await navigator.clipboard.writeText(t);toast("Скопировано — вставь в чат с ИИ")}catch(e){toast("Не удалось скопировать — попробуй «Файл .md»")}};
+$("aiFile").onclick=async()=>{const t=aiExportText(...aiOpts());if(!t){toast("За этот период нет данных");return}
+  const name=`ascend-${todayKey()}.md`,file=new File([t],name,{type:"text/markdown"});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:"Ascend — мои данные"});return}}catch(e){if(e&&e.name==="AbortError")return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)};
 function importData(text){
   let d;try{d=JSON.parse(text)}catch(e){toast("Не получилось прочитать данные: это не похоже на копию");return}
   if(!d||(!d.products&&!d.hist)){toast("В файле нет продуктов или истории");return}
